@@ -44,40 +44,40 @@ const additionalArgs =
 
 let exitCode = 0
 
+function runScript(app, script, args = []) {
+	const cp = spawn('npm', ['run', script, '--silent', '--', ...args], {
+		cwd: app.fullPath,
+		stdio: 'inherit',
+		shell: true,
+		windowsHide: false,
+		env: {
+			OPEN_PLAYWRIGHT_REPORT: 'never',
+			...process.env,
+			...(script === 'build' ? { NODE_ENV: 'production' } : {}),
+			PORT: app.dev.portNumber,
+		},
+	})
+	return new Promise(resolve => cp.once('exit', resolve))
+}
+
 for (const app of [...solutionApps, ...extraApps]) {
 	if (app.test.type !== 'script') continue
 
 	const relativePath = relativeToWorkshopRoot(app.fullPath)
 
+	if (process.env.CI && (await runScript(app, 'build')) !== 0) {
+		exitCode = 1
+		console.error(color('danger', `❌  Build failed (${relativePath})`))
+		continue
+	}
+
 	console.log(`🧪  Running "${app.test.script}" in ${relativePath}`)
-
-	const cp = spawn(
-		'npm',
-		['run', 'test', '--silent', '--', ...additionalArgs],
-		{
-			cwd: app.fullPath,
-			stdio: 'inherit',
-			shell: true,
-			windowsHide: false,
-			env: {
-				OPEN_PLAYWRIGHT_REPORT: 'never',
-				...process.env,
-				PORT: app.dev.portNumber,
-			},
-		},
-	)
-
-	await new Promise(res => {
-		cp.on('exit', code => {
-			if (code === 0) {
-				console.log(color('success', `✅  Tests passed (${relativePath})`))
-			} else {
-				exitCode = 1
-				console.error(color('danger', `❌  Tests failed (${relativePath})`))
-			}
-			res()
-		})
-	})
+	if ((await runScript(app, 'test', additionalArgs)) === 0) {
+		console.log(color('success', `✅  Tests passed (${relativePath})`))
+	} else {
+		exitCode = 1
+		console.error(color('danger', `❌  Tests failed (${relativePath})`))
+	}
 }
 
 process.exit(exitCode)
